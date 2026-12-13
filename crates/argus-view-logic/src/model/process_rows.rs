@@ -1029,6 +1029,7 @@ mod tests {
             domain: "PC".into(),
             current,
             disconnected: false,
+            ..Default::default()
         };
         let users = UserGroups::new(&[user(1, "alice", true), user(2, "bob", false)]);
         let after = snapshot(&[

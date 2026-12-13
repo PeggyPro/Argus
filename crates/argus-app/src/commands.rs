@@ -209,6 +209,26 @@ pub fn process_details_instance(
     }
 }
 
+pub fn disconnect_session(
+    sampler: &Sampler,
+    session: &argus_core::sessions::LogonSession,
+) -> Result<(), AppActionError> {
+    #[cfg(windows)]
+    let raw = argus_core::sessions::disconnect(session);
+    #[cfg(not(windows))]
+    let raw = {
+        let _ = session;
+        unsupported()
+    };
+    let result = action_result(
+        "disconnect session",
+        "local",
+        raw.map_err(AppActionError::from),
+    );
+    sampler.send(Control::Refresh);
+    result
+}
+
 pub fn sign_out_user(
     sampler: &Sampler,
     user: String,

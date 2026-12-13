@@ -1,0 +1,55 @@
+{
+  "about": "用 sample 模拟同一账户的本机、远程桌面和已断开的会话。用 Ctrl+0、foldRow、query、clickHeader 和 inspectLayout 核对用户页的行数、进程、排序及页面切换。通过 clickAnchor、rowMenu、keys、skippedRequest 和 resolve 核对断开单个会话的确认、取消、目标会话与权限不足提示。模拟快照不执行真实命令。",
+  "window": [1000, 680],
+  "steps": [
+    {"control":{"motion":"off","theme":"light","navPosition":"side","navExpanded":true,"pointerOutside":true,"sample":{"set":{
+      "/sessions":[
+        {"id":1,"user":"Alex","domain":"CONTOSO","disconnected":true},
+        {"id":2,"user":"Alex","domain":"CONTOSO","sessionName":"Console","current":true},
+        {"id":3,"user":"Alex","domain":"CONTOSO","sessionName":"RDP-Tcp#7","disconnected":false},
+        {"id":4,"user":"Alex","domain":"CONTOSO","sessionName":"RDP-Tcp#8"}
+      ],
+      "/processNetwork":true,
+      "/system/processCount":6,
+      "/processes":[
+        {"pid":100,"name":"System.exe","sessionId":0,"createTime":10,"cpu":1},
+        {"pid":110,"name":"Mail.exe","sessionId":1,"createTime":11,"cpu":0.2,"privateWs":268435456,"diskRead":0,"diskWrite":0},
+        {"pid":120,"name":"Editor.exe","sessionId":2,"createTime":12,"cpu":1.7,"privateWs":805306368,"diskRead":1048576,"diskWrite":524288,"netSent":15000,"gpu":4},
+        {"pid":121,"name":"Terminal.exe","sessionId":2,"createTime":13,"cpu":2.1,"privateWs":134217728,"diskRead":0,"diskWrite":1024,"netReceived":28700,"gpu":3},
+        {"pid":130,"name":"Sheet.exe","sessionId":3,"createTime":14,"cpu":0.5,"privateWs":536870912,"diskRead":1024,"diskWrite":0},
+        {"pid":140,"name":"Browser.exe","sessionId":4,"createTime":15,"cpu":0.4,"privateWs":1073741824,"diskRead":8388608,"diskWrite":0,"gpu":2}
+      ]
+    }}}},
+    {"control":{"keys":["ctrl-0"]},"inspect":"layout","label":"sessions","expect":{"page":"users","processTree.visibleRows":4,"processTree.visibleChildren":0},"capture":"sessions"},
+    {"control":{"selectRow":1,"foldRow":1,"pointerOutside":true},"inspect":"layout","label":"expanded","expect":{"selectedRow":"Alex","processTree.visibleRows":6,"processTree.titles":["Alex","Alex","Editor.exe","Terminal.exe","Alex","Alex"]},"capture":"expanded"},
+    {"control":{"clickAnchor":"disconnect-session"},"inspect":"layout","label":"current-session","expect":{"dialog.kind":"confirm","dialog.title":"断开 Alex 的会话（2）？"},"capture":"current"},
+    {"control":{"keys":["escape"]}},
+    {"control":{"query":"rdp-tcp#8"},"inspect":"layout","label":"remote","expect":{"processTree.titles":["Alex","Browser.exe"]},"capture":"remote"},
+    {"control":{"query":"Editor"},"inspect":"layout","label":"process","expect":{"processTree.titles":["Alex","Editor.exe"]}},
+    {"control":{"query":""}},
+    {"control":{"foldRow":1,"pointerOutside":true}},
+    {"control":{"rowMenu":0},"inspect":"menu","label":"disconnected","expect":{"state.disabled.2":true}},
+    {"control":{"keys":["escape"]}},
+    {"control":{"rowMenu":2},"inspect":"menu","label":"connected","expect":{"state.items.2":"断开连接","state.disabled.2":false}},
+    {"control":{"keys":["down","enter"]},"inspect":"layout","label":"confirm","expect":{"dialog.kind":"confirm","dialog.title":"断开 Alex 的会话（3）？"},"capture":"confirm"},
+    {"control":{"keys":["escape"]},"inspect":"layout","label":"cancelled","expect":{"dialog":null,"skippedRequest":null}},
+    {"control":{"rowMenu":2}},
+    {"control":{"keys":["down","enter"]}},
+    {"control":{"keys":["enter"]},"inspect":"layout","label":"target","expect":{"skippedRequest.command":"disconnect_session","skippedRequest.args.session.id":3,"skippedRequest.args.session.sessionName":"RDP-Tcp#7"}},
+    {"control":{"resolve":{"command":"disconnect_session","ok":false,"value":{"kind":"accessDenied"}}},"inspect":"layout","label":"denied","expect":{"toasts":["没有断开该会话连接的权限。"]},"capture":"denied"},
+    {"control":{"rowMenu":2},"wait":5400},
+    {"control":{"keys":["down","enter"]}},
+    {"control":{"keys":["enter"]}},
+    {"control":{"resolve":{"command":"disconnect_session","ok":true,"value":null}},"inspect":"layout","label":"done","expect":{"toasts":["已断开会话连接"]}},
+    {"control":{"sample":{"set":{"/sessions/2/disconnected":true,"/sessions/2/sessionName":""}}},"wait":5400},
+    {"control":{"clickAnchor":"disconnect-session"},"inspect":"layout","label":"cannot-repeat","expect":{"dialog":null,"toasts":[]},"capture":"after-disconnect"},
+    {"control":{"rowMenu":2},"inspect":"menu","label":"updated-state","expect":{"state.disabled.2":true}},
+    {"control":{"keys":["escape"]}},
+    {"control":{"pointerOutside":true,"clickHeader":"cpu"}},
+    {"control":{"foldRow":0,"pointerOutside":true},"inspect":"layout","label":"order","expect":{"processTree.titles":["Alex","Terminal.exe","Editor.exe","Alex","Alex","Alex"]},"capture":"sorted"},
+    {"probe":"size 640 480","control":{"theme":"dark","pointerOutside":true},"capture":"small"},
+    {"control":{"navPosition":"top","pointerOutside":true},"capture":"top"},
+    {"control":{"sample":{"set":{"/sessions":[]}}},"inspect":"layout","label":"empty","expect":{"processTree.visibleRows":0},"capture":"empty"},
+    {"control":{"keys":["ctrl-7"]},"inspect":"layout","label":"components","expect":{"page":"components"}}
+  ]
+}

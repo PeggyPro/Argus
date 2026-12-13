@@ -798,6 +798,8 @@ impl Desktop {
                 None => {}
             }
             self.rebuild_rows_prepared(self.holds_order(), rows, cx);
+        } else if self.nav.page == Page::Users {
+            self.rebuild_rows(self.holds_order(), cx);
         } else if self.nav.page == Page::Network {
             // Connections take their owners' names and icons from the sample:
             // rebuilt off the UI thread, and only when those changed.
@@ -962,6 +964,7 @@ impl Desktop {
             Page::Services => "services.search",
             Page::Startup => "startup.search",
             Page::Network => "connections.search",
+            Page::Users => "shell.users.search",
             _ => "shell.search.processes",
         }
     }
@@ -1194,8 +1197,13 @@ impl Desktop {
             FrontendAction::Page(page) => {
                 if self.nav.page != page {
                     self.nav.page_epoch = self.nav.page_epoch.wrapping_add(1);
-                    self.nav.page_direction =
-                        (page.index() as f32 - self.nav.page.index() as f32).signum();
+                    let items = &self.nav.items;
+                    self.nav.page_direction = (items.position(page) as f32
+                        - items.position(self.nav.page) as f32)
+                        .signum();
+                    if !items.is_visible(page) || !items.is_visible(self.nav.page) {
+                        self.reset_navigation_layout();
+                    }
                     self.nav.page_switched = Instant::now();
                     self.nav.page_enter_pending = true;
                     self.overlay.drop_select();
@@ -1259,6 +1267,9 @@ impl Desktop {
                     self.refresh_connections(cx);
                 }
             }
+            FrontendAction::DisconnectSession(session) => {
+                self.ask_disconnect_session(session, window, cx);
+            }
             FrontendAction::Select(key) => {
                 // A plain click or move ends a multiple selection: the row
                 // is then selected alone, also when it was selected before.
@@ -1319,6 +1330,15 @@ impl Desktop {
             }
             FrontendAction::Pick(pick) => self.pick(pick, window, cx),
             FrontendAction::Fold(key) => {
+                if self.nav.page == Page::Users {
+                    if self.process.query.trim().is_empty() {
+                        if !self.process.open_sessions.remove(&key) {
+                            self.process.open_sessions.insert(key);
+                        }
+                        self.rebuild_rows(self.holds_order(), cx);
+                    }
+                    return;
+                }
                 if self.nav.page == Page::Network {
                     // A program's connections; every match shows while searching.
                     let Some(app) = key.strip_prefix(lists::APP_PREFIX) else {
@@ -1631,10 +1651,10 @@ impl Desktop {
             return;
         }
         // Ctrl+Tab and Ctrl+Shift+Tab: the next and the previous page, as
-        // Ctrl+1–9 also while typing in the search box.
+        // Ctrl+0–9 also while typing in the search box.
         if key == "tab" && m.control && !m.alt && !m.platform {
             self.act(
-                FrontendAction::Page(self.nav.page.cycle(m.shift)),
+                FrontendAction::Page(self.nav.items.cycle(self.nav.page, m.shift)),
                 window,
                 cx,
             );
@@ -1642,11 +1662,10 @@ impl Desktop {
             return;
         }
         if m.control && !m.alt && !m.shift && !m.platform {
-            if let Ok(index) = key.parse::<usize>()
-                && index > 0
-                && index <= PAGES.len()
+            if let Ok(digit) = key.parse::<u8>()
+                && let Some(page) = Page::ALL.into_iter().find(|page| page.shortcut() == digit)
             {
-                self.act(FrontendAction::Page(PAGES[index - 1].0), window, cx);
+                self.act(FrontendAction::Page(page), window, cx);
                 cx.stop_propagation();
                 return;
             }
@@ -1731,7 +1750,7 @@ impl Desktop {
             return;
         }
         if matches!(key, "left" | "right")
-            && (self.nav.page == Page::Processes
+            && (matches!(self.nav.page, Page::Processes | Page::Users)
                 || (self.nav.page == Page::Network
                     && self.net_lists.connection_view == ConnectionView::Apps))
         {
@@ -1773,7 +1792,7 @@ impl Desktop {
             && let Some(index) = selected
         {
             let row = self.process.rows[index].clone();
-            if row.section.is_some() {
+            if row.section.is_some() || (self.nav.page == Page::Users && row.expandable) {
                 self.act(FrontendAction::Fold(row.key), window, cx);
             } else if key == "enter" {
                 self.activate_row(&row, window, cx);
@@ -2019,8 +2038,7 @@ impl Desktop {
                     );
                 }
             }
-            // A program's heading folds its connections.
-            Page::Network if row.expandable => {
+            Page::Network | Page::Users if row.expandable => {
                 self.act(FrontendAction::Fold(row.key.clone()), window, cx);
             }
             _ => {

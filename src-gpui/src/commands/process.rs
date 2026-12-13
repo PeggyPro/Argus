@@ -43,6 +43,13 @@ pub fn open_user_accounts(app: &Host) -> Result<(), crate::tasks::TaskError> {
     )
 }
 
+pub fn disconnect_session(
+    state: &AppState,
+    session: &argus_core::sessions::LogonSession,
+) -> Result<(), crate::app_command::HostActionError> {
+    app_commands::disconnect_session(&state.sampler, session).map_err(Into::into)
+}
+
 /// Signs a user out of the sessions the process list showed for them. Acts
 /// with Argus's own rights: another user's session needs an elevated Argus.
 pub fn sign_out_user(

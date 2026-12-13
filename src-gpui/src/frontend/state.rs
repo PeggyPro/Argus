@@ -46,6 +46,7 @@ pub(in crate::frontend) struct ProcessPageState {
     pub sections: HashSet<String>,
     /// Folded user groups of the process list (`collapsedUsers`).
     pub user_folds: HashSet<String>,
+    pub open_sessions: HashSet<String>,
     pub rows: Arc<Vec<Row>>,
     pub rows_epoch: u64,
     /// Process list as automatic column widths measure it (`tables::WidthRows`).
@@ -236,6 +237,8 @@ pub(in crate::frontend) struct NavigationChromeState {
     pub render_count: Rc<Cell<u64>>,
     pub regions: regions::Regions,
     pub nav_top: bool,
+    pub items: Navigation,
+    pub editing_navigation: bool,
     pub nav_expanded: bool,
     pub nav_width: f32,
     pub mark: Cell<widgets::NavMark>,

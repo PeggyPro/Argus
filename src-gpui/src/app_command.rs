@@ -560,6 +560,7 @@ pub enum AppCommand {
     },
     RunTask(TaskOptions),
     OpenUserAccounts,
+    DisconnectSession(argus_core::sessions::LogonSession),
     SignOutUser {
         user: String,
         domain: String,
@@ -1132,6 +1133,7 @@ impl AppCommand {
             Self::RestartExplorer { .. } => "restart_explorer",
             Self::RunTask(_) => "run_task",
             Self::OpenUserAccounts => "open_user_accounts",
+            Self::DisconnectSession(_) => "disconnect_session",
             Self::SignOutUser { .. } => "sign_out_user",
             Self::TaskManagerStatus => "task_manager_status",
             Self::OpenNativeTaskManager => "open_native_task_manager",
@@ -1555,6 +1557,7 @@ impl AppCommand {
             Self::RestartExplorer { pid, create_time } => {
                 json!({ "pid": pid, "createTime": create_time })
             }
+            Self::DisconnectSession(session) => json!({ "session": session }),
             Self::SignOutUser {
                 user,
                 domain,
@@ -1694,6 +1697,7 @@ impl AppCommand {
         let cmd = match command {
             "inspect_process" => Self::InspectProcess(arg_or_default(args, "request")),
             "run_task" => Self::RunTask(arg_or_default(args, "options")),
+            "disconnect_session" => Self::DisconnectSession(arg_or_default(args, "session")),
             "sign_out_user" => Self::SignOutUser {
                 user: arg_or_default(args, "user"),
                 domain: arg_or_default(args, "domain"),

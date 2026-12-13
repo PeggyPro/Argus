@@ -62,24 +62,24 @@ impl Render for TableFrame {
             delegate.plan_groups(window, cx);
             delegate.group_overlay(process_header_band(), window, cx)
         });
-        // Process headers carry a total above the label; the other tables use the
+        // Process and user headers carry a total above the label; other tables use the
         // 34 px header cell. Both sit in a 4 px padded header row.
         let state = self.state.read(cx);
         let rows = state.vertical_scroll_handle.0.borrow().base_handle.clone();
         let table = self.state.entity_id();
         let dark = cx.theme().mode == ThemeMode::Dark;
         let processes = state.delegate().page == Page::Processes;
+        let with_totals = processes || state.delegate().page == Page::Users;
         let columns = state.horizontal_scroll_handle.as_ref().clone();
         use gpui_kit::base::actions::{
             SelectDown, SelectFirst, SelectLast, SelectPageDown, SelectUp,
         };
-        let bottom = if processes { scrollbar::SIZE } else { 0. };
+        let bottom = if with_totals { scrollbar::SIZE } else { 0. };
         div()
             .relative()
             .size_full()
-            // The process table keeps a rail for sideways scrolling below its
-            // rows, even when the columns fit (`.hscroll`).
-            .when(processes, |d| d.pb(px(scrollbar::SIZE)))
+            // Keep a rail below the resource columns even when they fit.
+            .when(with_totals, |d| d.pb(px(scrollbar::SIZE)))
             // The keys that move the selection among rows the component's
             // table does not have, taken before it sees them (`body`).
             .when(own_rows, |d| {
@@ -93,7 +93,7 @@ impl Render for TableFrame {
             .child(
                 DataTable::new(&self.state)
                     .small()
-                    .header_row_height(if processes {
+                    .header_row_height(if with_totals {
                         process_header_band()
                     } else {
                         px(34.) + theme::text_growth(12., 1.4)
@@ -123,7 +123,7 @@ impl Render for TableFrame {
             .when(!processes && !own_rows, |d| {
                 d.child(scrollbar::scrollbar("table-scrollbar", &rows, dark).view(table))
             })
-            .when(processes, |d| {
+            .when(with_totals, |d| {
                 d.child(
                     scrollbar::scrollbar("table-columns-scrollbar", &columns, dark)
                         .rail_below(&rows)
@@ -757,6 +757,12 @@ impl Desktop {
             ),
             Page::Startup if self.net_lists.startup.is_none() => (label("startup.loading"), None),
             Page::Startup => (label("startup.noMatch"), None),
+            Page::Users if self.snapshot.is_none() => (label("shell.loadingProcesses"), None),
+            Page::Users if query.is_empty() => (label("shell.users.empty"), None),
+            Page::Users => (
+                label("shell.users.noMatch"),
+                Some(label("shell.search.clear")),
+            ),
             Page::Network if self.net_lists.connections.is_none() => {
                 (label("connections.loading"), None)
             }

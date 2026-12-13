@@ -12,6 +12,7 @@
     "startup": "Başlangıç",
     "network": "Bağlantılar",
     "history": "Geçmiş",
+    "users": "Kullanıcılar",
     "components": "Bileşenler",
     "settings": "Ayarlar",
     "about": "Hakkında"
@@ -125,5 +126,22 @@
     "label": "Pencerenin işlemini bul",
     "hint": "Basılı tutup bir pencerenin üzerine sürükleyin, ardından işlemini bulmak için bırakın",
     "dragNotice": "Artı imlecini basılı tutup hedef pencerenin üzerine sürükleyin, ardından işlemini bulmak için bırakın."
+  },
+  "users": {
+    "station": "Oturum",
+    "id": "ID",
+    "current": "Geçerli",
+    "connected": "Bağlı",
+    "search": "Kullanıcı, oturum veya işlem ara",
+    "empty": "Gösterilecek oturum yok",
+    "noMatch": "Eşleşen kullanıcı, oturum veya işlem yok",
+    "disconnect": "Bağlantıyı kes",
+    "confirm": "{user} kullanıcısının {session} oturumuyla bağlantısı kesilsin mi?",
+    "body": "Masaüstü bağlantısı kesilecek. Programlar çalışmaya devam edecek ve kullanıcı yeniden bağlanabilecek.",
+    "bodyCurrent": "Bu masaüstünün bağlantısı hemen kesilecek. Programlar çalışmaya devam edecek. Devam etmek için yeniden bağlanın.",
+    "done": "Oturum bağlantısı kesildi",
+    "denied": "Bu oturumun bağlantısını kesme izni yok.",
+    "gone": "Oturum değişti veya bağlantı kesildi. İşlem yapılmadı.",
+    "failed": "Oturum bağlantısı kesilemedi. {error}"
   }
 }

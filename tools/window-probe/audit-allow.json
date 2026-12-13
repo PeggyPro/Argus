@@ -37,7 +37,6 @@
     { "kind": "truncated", "key": "components.metric.uptime.name", "reason": "已知缺陷，待修：窄窗口中组件页的指标名称被截短" }
   ],
   "nav-icons": [
-    { "kind": "clipped", "text": "svchost.exe", "reason": "已知缺陷，待修：名称列变窄时映像名不显示省略号，直接被列边裁掉（tables/cells.rs 的注释要求以省略号截短）" },
     { "kind": "clipped", "text": "/ 32.0 GB", "reason": "已知缺陷，待修：进程页概况带的内存单位在窄窗口中放不下，被卡片裁掉" }
   ],
   "onboarding-steps": [

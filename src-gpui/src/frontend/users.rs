@@ -1,8 +1,141 @@
-//! Grouping the process list by user: the preference, its setting, and the
-//! groups the rows are built from (`model::UserGroups`).
+//! User groups on the process page and individual sessions on the Users page.
 use super::*;
+use argus_core::sessions::LogonSession;
 use model::{UserGrouping, UserGroups};
-use widgets::ToastKind;
+use widgets::{ButtonExt, ToastKind, Tone};
+
+impl Desktop {
+    pub(in crate::frontend) fn session_footer(&self, cx: &Context<Self>) -> Div {
+        let sessions = self.snapshot.as_ref().map_or(&[][..], |s| &s.sessions);
+        let disconnected = sessions.iter().filter(|s| s.disconnected).count();
+        let selected = self
+            .process
+            .selected
+            .get(&Page::Users)
+            .and_then(|key| self.process.rows.iter().find(|row| &row.key == key))
+            .and_then(Row::session)
+            .filter(|session| !session.disconnected)
+            .cloned();
+        let disabled = selected.is_none() || self.overlay.busy.contains("disconnectSession");
+        div()
+            .flex_shrink_0()
+            .px_3()
+            .py_2()
+            .border_t_1()
+            .border_color(self.nav.palette.stroke)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .text_size(theme::font(12.))
+            .text_color(self.nav.palette.muted)
+            .child(div().min_w_0().truncate().child(format!(
+                "{} {} · {} {}",
+                label("shell.users.station"),
+                sessions.len(),
+                label("processes.user.disconnected"),
+                disconnected
+            )))
+            .child(
+                self.btn(
+                    "disconnect-session",
+                    label("shell.users.disconnect"),
+                    None,
+                    Tone::Plain,
+                )
+                .inert_dimmed(disabled)
+                .when(self.options.test, |button| {
+                    button.child(layout::anchor_probe(
+                        "disconnect-session",
+                        self.nav.anchors.clone(),
+                    ))
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(session) = &selected {
+                        this.ask_disconnect_session(session.clone(), window, cx);
+                    }
+                })),
+            )
+    }
+
+    pub(in crate::frontend) fn session_menu(&self, row: &Row) -> Vec<MenuItem> {
+        if let Some(session) = row.session() {
+            return vec![
+                MenuItem::new(
+                    label(if row.expanded {
+                        "common.collapse"
+                    } else {
+                        "common.expand"
+                    }),
+                    FrontendAction::Fold(row.key.clone()),
+                )
+                .disabled(!row.expandable || !self.process.query.trim().is_empty()),
+                MenuItem::separator(),
+                MenuItem::new(
+                    label("shell.users.disconnect"),
+                    FrontendAction::DisconnectSession(session.clone()),
+                )
+                .disabled(session.disconnected || self.overlay.busy.contains("disconnectSession")),
+            ];
+        }
+        vec![
+            MenuItem::new(
+                label("common.goToProcess"),
+                FrontendAction::RevealProcess(json!({"pid": row.pid()})),
+            )
+            .icon("GoToIcon"),
+        ]
+    }
+
+    pub(in crate::frontend) fn ask_disconnect_session(
+        &mut self,
+        session: LogonSession,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if session.disconnected || self.overlay.busy.contains("disconnectSession") {
+            return;
+        }
+        let user = if session.domain.is_empty() {
+            session.user.to_string()
+        } else {
+            format!("{}\\{}", session.domain, session.user)
+        };
+        let target = if session.session_name.is_empty() {
+            user
+        } else {
+            format!("{} · {}", user, session.session_name)
+        };
+        let body = label(if session.current {
+            "shell.users.bodyCurrent"
+        } else {
+            "shell.users.body"
+        });
+        self.ask(
+            tr!(
+                "shell.users.confirm",
+                user = session.user,
+                session = session.id
+            ),
+            format!("{target}\n{body}"),
+            label("shell.users.disconnect"),
+            true,
+            move |this, window, cx| {
+                if this.overlay.busy.insert("disconnectSession".into()) {
+                    this.request(
+                        crate::app_command::AppCommand::DisconnectSession(session.clone()),
+                        None,
+                        crate::app_command::RequestMeta::default(),
+                        window,
+                        cx,
+                    );
+                }
+            },
+            window,
+            cx,
+        );
+    }
+}
 
 impl Desktop {
     /// The saved `groupByUser` choice; automatic until one is saved.

@@ -57,7 +57,7 @@ mod widgets;
 use crate::{Options, native_runtime::Host};
 use answers::Answer;
 use argus_core::tr;
-pub(in crate::frontend) use argus_view_logic::page::Page;
+pub(in crate::frontend) use argus_view_logic::page::{Navigation, Page};
 pub(in crate::frontend) use argus_view_logic::views::{
     ConnectionView, CpuMode, DevicePage, ProcessView,
 };
@@ -86,14 +86,16 @@ const DISK_RAW_HEX: &str = "diskRawHex";
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
-/// The pages in the navigation's order (`Page::ALL`), each with its icon.
-const PAGES: [(Page, &str); 9] = [
+const NAV_ITEMS: &str = "navigationItems";
+/// The default order is also the stable lookup table for page icons.
+const PAGES: [(Page, &str); Page::ALL.len()] = [
     (Page::Processes, "ProcessesIcon"),
     (Page::Performance, "PulseIcon"),
     (Page::Services, "ServicesIcon"),
     (Page::Startup, "PowerIcon"),
     (Page::Network, "GlobeIcon"),
     (Page::History, "HistoryIcon"),
+    (Page::Users, "UsersIcon"),
     (Page::Components, "ComponentsIcon"),
     (Page::Settings, "SettingsIcon"),
     (Page::About, "InfoIcon"),
@@ -125,6 +127,7 @@ pub(in crate::frontend) enum FrontendAction {
     Page(Page),
     View(ProcessView),
     ConnectionView(ConnectionView),
+    DisconnectSession(argus_core::sessions::LogonSession),
     Select(String),
     /// Process rows picked with Ctrl or Shift, or all of them (`picks`).
     Pick(picks::Pick),
@@ -448,6 +451,7 @@ impl Desktop {
             .get("detailsWidth", f32::from(theme::dimension("detailsWidth")))
             .clamp(Self::DETAILS_MIN_WIDTH, Self::DETAILS_MAX_WIDTH);
         let nav_top = prefs.get::<String>("navPosition", "top".into()) == "top";
+        let nav_items = Navigation::from_value(&prefs.get(NAV_ITEMS, Value::Null));
         let nav_expanded = prefs.get("navExpanded", false);
         let nav_width = Desktop::clamp_nav_width(prefs.get("navWidth", layout::NAV_WIDTH));
         let sections: HashSet<String> = prefs
@@ -522,6 +526,7 @@ impl Desktop {
                 tree_expanded: HashSet::new(),
                 sections,
                 user_folds,
+                open_sessions: HashSet::new(),
                 rows: Arc::new(vec![]),
                 rows_epoch: 0,
                 width_rows: None,
@@ -629,6 +634,8 @@ impl Desktop {
                 render_count: Default::default(),
                 regions: regions::Regions::default(),
                 nav_top,
+                items: nav_items,
+                editing_navigation: false,
                 nav_expanded,
                 nav_width,
                 mark: Default::default(),
@@ -1014,8 +1021,7 @@ mod tests {
 
     #[test]
     fn the_navigation_lists_every_page_in_its_own_order() {
-        // Ctrl+1–9 and the tabs count along `PAGES`; `Page::index` and
-        // `Page::cycle` along `Page::ALL`.
+        // Navigation and its editor look up icons by the stable page index.
         assert_eq!(PAGES.map(|(page, _)| page), Page::ALL);
     }
 
@@ -1044,7 +1050,8 @@ mod tests {
                 Page::Services,
                 Page::Startup,
                 Page::Network,
-                Page::History
+                Page::History,
+                Page::Users
             ]
         );
         for page in &choices {

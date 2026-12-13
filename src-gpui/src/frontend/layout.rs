@@ -240,6 +240,23 @@ impl Desktop {
             .child(grip)
             .into_any_element()
     }
+    pub(in crate::frontend) fn reset_navigation_layout(&self) {
+        self.nav
+            .navigation_regions
+            .borrow_mut()
+            .fill(Bounds::default());
+        let mut mark = self.nav.mark.get();
+        mark.epoch += 1;
+        self.nav.mark.set(mark);
+        self.nav.toolbar_fit.replace(Default::default());
+        if self.options.test {
+            self.nav
+                .anchors
+                .borrow_mut()
+                .retain(|key, _| !key.starts_with("page-nav-"));
+        }
+    }
+
     pub(in crate::frontend) fn navigation(
         &self,
         top: bool,
@@ -247,11 +264,25 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.nav.palette;
-        let selected = PAGES
+        // A shortcut or startup preference can open a hidden page. Keep its
+        // selected tab while it is open, without changing the saved layout.
+        let pages: Vec<_> = self
+            .nav
+            .items
+            .order()
+            .iter()
+            .copied()
+            .filter(|page| self.nav.items.is_visible(*page) || *page == self.nav.page)
+            .map(|page| PAGES[page.index()])
+            .collect();
+        let selected = pages
             .iter()
             .position(|page| page.0 == self.nav.page)
             .unwrap_or(0);
-        let names = PAGES.map(|(page, _)| label(&format!("shell.page.{page}")));
+        let names: Vec<_> = pages
+            .iter()
+            .map(|(page, _)| label(&format!("shell.page.{page}")))
+            .collect();
         // On a user-narrowed rail, give the translated labels room before
         // spending the remaining width on the two insets and the icon gap.
         let spacing = if !top && self.nav.nav_expanded {
@@ -264,6 +295,9 @@ impl Desktop {
                 - 2. * NAV_INSET
                 - f32::from(window.rem_size() + widest.ceil());
             (space / 3.).floor().clamp(0., 12.)
+        } else if top {
+            // Keep ten icon tabs and the process controls on one line at 720 px.
+            10.
         } else {
             12.
         };
@@ -432,14 +466,18 @@ impl Desktop {
             let name = &names[index];
             let chosen = index == selected;
             let control = SharedString::from(format!("page-nav-{page}"));
-            let title = tr!("shell.pageTitle", page = name.clone(), key = index + 1);
+            let title = tr!(
+                "shell.pageTitle",
+                page = name.clone(),
+                key = page.shortcut()
+            );
             let has_dot = page == Page::Settings && update_waiting;
             let dot =
                 move || has_dot.then(|| div().absolute().size(px(6.)).rounded_full().bg(p.accent));
-            gpui_kit::base::Tab::new(("page", index))
+            gpui_kit::base::Tab::new(("page", page.index()))
                 .selected(chosen)
                 .line_height(theme::line_height())
-                .set_position(index + 1, PAGES.len())
+                .set_position(index + 1, pages.len())
                 .accessibility_label(name.clone())
                 .relative()
                 .flex()
@@ -621,7 +659,7 @@ impl Desktop {
                 })
                 .when(!wrap && !morphing, |tabs| tabs.flex_shrink_0())
                 .children(
-                    PAGES
+                    pages
                         .iter()
                         .enumerate()
                         .map(|(index, (page, glyph))| entry(index, *page, glyph)),
@@ -690,9 +728,11 @@ impl Desktop {
                     });
                 }
             });
-        for (index, (page, glyph)) in PAGES.iter().enumerate() {
-            // Components, Settings and About sit apart at the end.
-            if *page == Page::Components {
+        // Separate only a trailing group of utility pages, even if the
+        // first of them is hidden or moved into the main list.
+        let last_main = pages.iter().rposition(|(page, _)| page.opens_at_start());
+        for (index, (page, glyph)) in pages.iter().enumerate() {
+            if last_main.is_some_and(|last| index == last + 1) {
                 items = items.child(div().flex_1());
             }
             items = items.child(entry(index, *page, glyph));

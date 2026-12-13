@@ -1609,6 +1609,7 @@ impl Desktop {
                 ]
             }
             Page::Network => self.connection_menu(row),
+            Page::Users => return self.session_menu(row),
             _ => vec![],
         };
         // A program's heading has no mark of its own: its connections do.

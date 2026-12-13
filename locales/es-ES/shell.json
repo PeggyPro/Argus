@@ -12,6 +12,7 @@
     "startup": "Inicio",
     "network": "Conexiones",
     "history": "Historial",
+    "users": "Usuarios",
     "components": "Componentes",
     "settings": "Configuración",
     "about": "Acerca de"
@@ -126,5 +127,22 @@
     "label": "Buscar proceso de una ventana",
     "hint": "Mantener pulsado y arrastrar hasta una ventana; soltar para localizar su proceso",
     "dragNotice": "Mantener pulsada la mira y arrastrarla hasta una ventana de destino; soltar para localizar su proceso."
+  },
+  "users": {
+    "station": "Sesión",
+    "id": "ID",
+    "current": "Actual",
+    "connected": "Conectada",
+    "search": "Buscar usuarios, sesiones o procesos",
+    "empty": "No hay sesiones que mostrar",
+    "noMatch": "No hay usuarios, sesiones ni procesos coincidentes",
+    "disconnect": "Desconectar",
+    "confirm": "¿Desconectar a {user} de la sesión {session}?",
+    "body": "Se desconectará el escritorio. Los programas seguirán en ejecución y el usuario podrá volver a conectarse.",
+    "bodyCurrent": "Este escritorio se desconectará de inmediato. Los programas seguirán en ejecución. Vuelva a conectarse para continuar.",
+    "done": "Sesión desconectada",
+    "denied": "No tiene permiso para desconectar esta sesión.",
+    "gone": "La sesión ha cambiado o se ha desconectado. No se realizó ninguna acción.",
+    "failed": "No se pudo desconectar la sesión. {error}"
   }
 }
