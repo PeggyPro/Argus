@@ -143,6 +143,26 @@
     "done": "Sessão desconectada",
     "denied": "Sem permissão para desconectar esta sessão.",
     "gone": "A sessão mudou ou foi desconectada. Nenhuma ação foi realizada.",
-    "failed": "Não foi possível desconectar a sessão. {error}"
+    "failed": "Não foi possível desconectar a sessão. {error}",
+    "connect": "Conectar",
+    "connectConfirm": "Conectar à sessão {session} de {user}?",
+    "connectBody": "A área de trabalho mudará para esta sessão. Os programas da sessão atual continuarão em execução. A conexão existente com a área de trabalho da sessão de destino poderá ser interrompida.",
+    "connectDone": "Conexão estabelecida com a sessão selecionada",
+    "connectDenied": "Sem permissão para se conectar a esta sessão.",
+    "connectFailed": "Não foi possível conectar a esta sessão. {error}",
+    "logoffConfirm": "Encerrar a sessão {session} de {user}?",
+    "logoffBody": "Todos os programas desta sessão serão fechados. Dados não salvos podem ser perdidos. As outras sessões da mesma conta não serão afetadas.",
+    "logoffDone": "Encerramento desta sessão solicitado",
+    "logoffDenied": "Sem permissão para encerrar esta sessão.",
+    "logoffFailed": "Não foi possível encerrar esta sessão. {error}",
+    "sendMessage": "Enviar mensagem",
+    "messageDialog": "Enviar uma mensagem para {user} na sessão {session}",
+    "messageTitle": "Título",
+    "messageBody": "Mensagem",
+    "send": "Enviar",
+    "messageDone": "Mensagem enviada para esta sessão",
+    "messageDenied": "Sem permissão para enviar uma mensagem para esta sessão.",
+    "messageFailed": "Não foi possível enviar a mensagem para esta sessão. {error}",
+    "changed": "A sessão foi alterada ou encerrada. Nenhuma ação foi executada."
   }
 }

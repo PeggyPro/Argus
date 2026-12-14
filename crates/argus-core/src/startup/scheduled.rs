@@ -433,13 +433,16 @@ fn read_first_exec_action(definition: &ITaskDefinition) -> Option<(String, Optio
         };
         let mut raw_path = BSTR::new();
         let mut raw_args = BSTR::new();
+        let mut raw_dir = BSTR::new();
         if unsafe { exec.Path(&mut raw_path) }.is_err() {
             continue;
         }
         let _ = unsafe { exec.Arguments(&mut raw_args) };
+        let _ = unsafe { exec.WorkingDirectory(&mut raw_dir) };
         if let Some(resolved) = resolve_exec_command(
             &raw_path.display().to_string(),
             &raw_args.display().to_string(),
+            &raw_dir.display().to_string(),
         ) {
             return Some(resolved);
         }
@@ -447,7 +450,52 @@ fn read_first_exec_action(definition: &ITaskDefinition) -> Option<(String, Optio
     None
 }
 
-fn resolve_exec_command(raw_path: &str, raw_args: &str) -> Option<(String, Option<String>)> {
+/// Check the task's directory before Argus's own search path. Never change
+/// the process working directory or split an unquoted directory containing spaces.
+fn task_local_exe<'a>(command: &'a str, raw_dir: &str) -> Option<(String, &'a str)> {
+    let program = Path::new(command.trim_start_matches('"'));
+    if raw_dir.trim().is_empty()
+        || program.has_root()
+        || matches!(
+            program.components().next(),
+            Some(std::path::Component::Prefix(_))
+        )
+    {
+        return None;
+    }
+    let dir = super::expand(raw_dir.trim()).replace('/', "\\");
+    let dir = dir.trim().trim_matches('"');
+    // An arbitrary task's working directory must not trigger a network lookup.
+    if !Path::new(dir).is_absolute() || meta::is_remote_path(dir) {
+        return None;
+    }
+    let find = |name: &str| {
+        if name.is_empty() || name.contains(':') {
+            return None;
+        }
+        let mut file = Path::new(dir).join(name);
+        if !file.is_file()
+            && (file.extension().is_some() || !file.set_extension("exe") || !file.is_file())
+        {
+            return None;
+        }
+        Some(file.to_string_lossy().into_owned())
+    };
+    if let Some(quoted) = command.strip_prefix('"') {
+        let (name, rest) = quoted.split_once('"')?;
+        return Some((find(name)?, rest));
+    }
+    // The entire Command may be a filename. Only then try embedded arguments.
+    std::iter::once(command.len())
+        .chain(command.match_indices([' ', '\t']).map(|(index, _)| index))
+        .find_map(|end| Some((find(&command[..end])?, &command[end..])))
+}
+
+fn resolve_exec_command(
+    raw_path: &str,
+    raw_args: &str,
+    raw_dir: &str,
+) -> Option<(String, Option<String>)> {
     let expanded_path = super::expand(raw_path.trim());
     if expanded_path.is_empty() {
         return None;
@@ -465,27 +513,24 @@ fn resolve_exec_command(raw_path: &str, raw_args: &str) -> Option<(String, Optio
     // If the unquoted `<Command>` already names an existing file or contains no
     // separators, treat the whole `<Command>` as the executable; otherwise split
     // embedded arguments the way `CreateProcess` does.
-    if !unquoted.contains([' ', '\t']) || Path::new(unquoted).is_file() {
+    let (mut command, exe) = if let Some((path, rest)) = task_local_exe(&expanded_path, raw_dir) {
+        (format!("\"{path}\"{rest}"), Some(path))
+    } else if !unquoted.contains([' ', '\t']) || Path::new(unquoted).is_file() {
         let resolved = if !unquoted.contains('\\') && !unquoted.contains('/') {
             super::exe_from_command(unquoted).unwrap_or_else(|| unquoted.to_owned())
         } else {
             unquoted.to_owned()
         };
-        let command = if expanded_args.is_empty() {
-            format!("\"{resolved}\"")
-        } else {
-            format!("\"{resolved}\" {expanded_args}")
-        };
-        return Some((command, Some(resolved)));
-    }
-
-    let exe = super::exe_from_command(&expanded_path);
-    let combined = if expanded_args.is_empty() {
-        expanded_path
+        (format!("\"{resolved}\""), Some(resolved))
     } else {
-        format!("{expanded_path} {expanded_args}")
+        let exe = super::exe_from_command(&expanded_path);
+        (expanded_path, exe)
     };
-    Some((combined, exe))
+    if !expanded_args.is_empty() {
+        command.push(' ');
+        command.push_str(&expanded_args);
+    }
+    Some((command, exe))
 }
 
 fn task_display_name(task_name: &str, description: Option<&str>, exe_path: Option<&str>) -> String {
@@ -780,15 +825,89 @@ mod tests {
     }
 
     #[test]
+    fn exec_action_reads_the_working_directory_from_an_unregistered_task() {
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_str().unwrap();
+        let dir = exe.parent().unwrap().to_str().unwrap();
+        let (_apartment, service) = connect().unwrap();
+        let definition = unsafe { service.NewTask(0) }.unwrap();
+        let action: IExecAction = unsafe { definition.Actions().unwrap().Create(TASK_ACTION_EXEC) }
+            .unwrap()
+            .cast()
+            .unwrap();
+        unsafe {
+            action.SetPath(&BSTR::from(name)).unwrap();
+            action.SetWorkingDirectory(&BSTR::from(dir)).unwrap();
+            action.SetArguments(&BSTR::from("--minimized")).unwrap();
+        }
+        let (command, path) = read_first_exec_action(&definition).unwrap();
+        assert_eq!(path.as_deref(), exe.to_str());
+        assert_eq!(command, format!("\"{}\" --minimized", exe.display()));
+    }
+
+    #[test]
+    fn exec_action_resolves_relative_paths_before_searching_and_preserves_arguments() {
+        let dir = std::env::temp_dir().join(format!("Argus task {}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let bin = dir.join("Contoso Tools");
+        std::fs::create_dir(&bin).unwrap();
+        let exe = bin.join("Test App.exe");
+        std::fs::write(&exe, []).unwrap();
+        let host = dir.join("cmd.exe");
+        std::fs::write(&host, []).unwrap();
+        let wd = format!("\"{}\\\"", dir.display());
+        let bare = resolve_exec_command("cmd", "", &wd).unwrap();
+        let relative = [
+            r#"Contoso Tools\Test App.exe --quiet"#,
+            r#""Contoso Tools\Test App.exe" --quiet"#,
+        ]
+        .map(|cmd| resolve_exec_command(cmd, r#"--file "two words""#, &wd).unwrap());
+        let spaced = resolve_exec_command("Test App.exe", "", bin.to_str().unwrap()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(bare.1.as_deref(), host.to_str());
+        assert_eq!(spaced.1.as_deref(), exe.to_str());
+        for (command, path) in relative {
+            assert_eq!(path.as_deref(), exe.to_str());
+            assert_eq!(
+                command,
+                format!(r#""{}" --quiet --file "two words""#, exe.display())
+            );
+        }
+    }
+
+    #[test]
+    fn exec_action_expands_the_directory_and_leaves_other_paths_alone() {
+        let root = super::super::expand("%SystemRoot%");
+        let exe = Path::new(&root).join(r"System32\cmd.exe");
+        let (_, path) = resolve_exec_command(r"System32\cmd.exe", "", "%SystemRoot%").unwrap();
+        assert_eq!(path.as_deref(), exe.to_str());
+        for program in [
+            exe.to_str().unwrap(),
+            "cmd.exe",
+            "ContosoMissing.exe",
+            r"C:drive-relative.exe",
+            r"\rooted.exe",
+        ] {
+            assert_eq!(
+                resolve_exec_command(program, "/arg", "%SystemRoot%"),
+                resolve_exec_command(program, "/arg", "")
+            );
+        }
+        assert!(task_local_exe("cmd.exe", "relative").is_none());
+        assert!(task_local_exe("cmd.exe", r"\\server\share").is_none());
+    }
+
+    #[test]
     fn exec_action_with_tab_separates_the_program_from_arguments() {
-        let (_, exe) = resolve_exec_command("C:\\Contoso\\Missing.exe\t/arg", "").unwrap();
+        let (_, exe) = resolve_exec_command("C:\\Contoso\\Missing.exe\t/arg", "", "").unwrap();
         assert_eq!(exe.as_deref(), Some(r"C:\Contoso\Missing.exe"));
     }
 
     #[test]
     fn exec_actions_and_names_keep_script_task_titles_and_program_descriptions() {
         let (cmd, exe) =
-            resolve_exec_command(r#""C:\Program Files\Contoso\agent.exe""#, "--minimized").unwrap();
+            resolve_exec_command(r#""C:\Program Files\Contoso\agent.exe""#, "--minimized", "")
+                .unwrap();
         assert_eq!(cmd, r#""C:\Program Files\Contoso\agent.exe" --minimized"#);
         assert_eq!(exe.as_deref(), Some(r"C:\Program Files\Contoso\agent.exe"));
 

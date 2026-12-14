@@ -243,13 +243,11 @@ impl CellSpec {
             | CellKind::ProcessText
             | CellKind::Pid
             | CellKind::Identifier => {
-                spec.color = Some(
-                    if field.key == "state" && row.session().is_some_and(|s| s.current) {
-                        p.accent
-                    } else {
-                        p.faint
-                    },
-                );
+                spec.color = Some(match (field.key, row.session()) {
+                    ("state", Some(s)) if s.disconnected => p.muted.blend(p.danger.opacity(0.45)),
+                    ("state", Some(s)) if s.current => p.accent,
+                    _ => p.faint,
+                });
                 spec.truncate = true;
                 spec.hint_area = HintArea::Text;
             }

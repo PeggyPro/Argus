@@ -142,6 +142,26 @@
     "done": "Session disconnected",
     "denied": "Permission to disconnect this session was denied.",
     "gone": "The session changed or disconnected. No action was taken.",
-    "failed": "Could not disconnect the session. {error}"
+    "failed": "Could not disconnect the session. {error}",
+    "connect": "Connect",
+    "connectConfirm": "Connect to session {session} for {user}?",
+    "connectBody": "The desktop will switch to this session. Programs in the current session will keep running. The existing desktop connection to the target session may be interrupted.",
+    "connectDone": "Connected to the selected session",
+    "connectDenied": "Permission to connect to this session was denied.",
+    "connectFailed": "Could not connect to this session. {error}",
+    "logoffConfirm": "Sign {user} out of session {session}?",
+    "logoffBody": "All programs in this session will close. Unsaved data may be lost. Other sessions for the same account will not be affected.",
+    "logoffDone": "Sign-out requested for this session",
+    "logoffDenied": "Permission to sign the user out of this session was denied.",
+    "logoffFailed": "Could not sign the user out of this session. {error}",
+    "sendMessage": "Send message",
+    "messageDialog": "Send a message to {user} in session {session}",
+    "messageTitle": "Title",
+    "messageBody": "Message",
+    "send": "Send",
+    "messageDone": "Message sent to this session",
+    "messageDenied": "Permission to send a message to this session was denied.",
+    "messageFailed": "Could not send a message to this session. {error}",
+    "changed": "The session changed or ended. No action was taken."
   }
 }

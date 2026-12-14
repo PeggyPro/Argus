@@ -142,6 +142,26 @@
     "done": "Sitzung getrennt",
     "denied": "Keine Berechtigung zum Trennen dieser Sitzung.",
     "gone": "Die Sitzung wurde geändert oder getrennt. Es wurde keine Aktion ausgeführt.",
-    "failed": "Die Sitzung konnte nicht getrennt werden. {error}"
+    "failed": "Die Sitzung konnte nicht getrennt werden. {error}",
+    "connect": "Verbinden",
+    "connectConfirm": "Mit Sitzung {session} von {user} verbinden?",
+    "connectBody": "Der Desktop wechselt zu dieser Sitzung. Programme in der aktuellen Sitzung laufen weiter. Die bestehende Desktopverbindung der Zielsitzung wird möglicherweise getrennt.",
+    "connectDone": "Verbindung mit der ausgewählten Sitzung hergestellt",
+    "connectDenied": "Keine Berechtigung zum Herstellen einer Verbindung mit dieser Sitzung.",
+    "connectFailed": "Es konnte keine Verbindung mit dieser Sitzung hergestellt werden. {error}",
+    "logoffConfirm": "{user} von Sitzung {session} abmelden?",
+    "logoffBody": "Alle Programme in dieser Sitzung werden geschlossen. Nicht gespeicherte Daten können verloren gehen. Andere Sitzungen desselben Kontos bleiben unberührt.",
+    "logoffDone": "Abmeldung von dieser Sitzung angefordert",
+    "logoffDenied": "Keine Berechtigung zum Abmelden von dieser Sitzung.",
+    "logoffFailed": "Abmeldung von dieser Sitzung fehlgeschlagen. {error}",
+    "sendMessage": "Nachricht senden",
+    "messageDialog": "Nachricht an {user} in Sitzung {session} senden",
+    "messageTitle": "Titel",
+    "messageBody": "Nachricht",
+    "send": "Senden",
+    "messageDone": "Nachricht an diese Sitzung gesendet",
+    "messageDenied": "Keine Berechtigung zum Senden von Nachrichten an diese Sitzung.",
+    "messageFailed": "Die Nachricht konnte nicht an diese Sitzung gesendet werden. {error}",
+    "changed": "Die Sitzung wurde geändert oder beendet. Es wurde keine Aktion ausgeführt."
   }
 }

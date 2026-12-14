@@ -175,25 +175,14 @@ impl crate::snapshot::Source for NativeSource {
         {
             self.driver_version = version;
             self.attempt = Some(Instant::now());
-            let opened = if self.package_only {
-                cpu::CpuReader::open_package()
-            } else {
-                cpu::CpuReader::open()
-            };
-            match opened {
+            match cpu::CpuReader::open(self.package_only) {
                 Ok(reader) => self.reader = Some(reader),
                 Err(state) => self.state = state,
             }
         }
         self.reader
             .as_mut()
-            .map(|reader| {
-                if self.package_only {
-                    reader.sample_package()
-                } else {
-                    reader.sample()
-                }
-            })
+            .map(cpu::CpuReader::sample)
             .unwrap_or_else(|| CpuSensors::unavailable(self.state))
     }
     fn idle(&mut self) {

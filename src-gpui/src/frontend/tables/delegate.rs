@@ -808,6 +808,9 @@ impl TableDelegate for NativeTable {
         tr.when_some(refold, |d, refold| d.on_click(refold))
             // A group's heading in its colour (`groups`).
             .when_some(tint, |d, tint| d.bg(tint))
+            .when(row.session().is_some_and(|s| s.disconnected), |d| {
+                d.bg(p.danger.opacity(0.07))
+            })
             .when(fresh, |d| d.bg(p.network.opacity(0.15)))
             .when_some(picked_fill, |d, fill| d.bg(fill))
             .when(selected, |d| {

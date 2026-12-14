@@ -127,7 +127,10 @@ pub(in crate::frontend) enum FrontendAction {
     Page(Page),
     View(ProcessView),
     ConnectionView(ConnectionView),
-    DisconnectSession(argus_core::sessions::LogonSession),
+    Session(
+        crate::app_command::SessionAction,
+        argus_core::sessions::LogonSession,
+    ),
     Select(String),
     /// Process rows picked with Ctrl or Shift, or all of them (`picks`).
     Pick(picks::Pick),

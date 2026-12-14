@@ -26,6 +26,9 @@ pub struct LogonSession {
 }
 
 #[cfg(windows)]
+mod control;
+
+#[cfg(windows)]
 mod native {
     use std::ffi::c_void;
     use std::sync::mpsc::SyncSender;
@@ -95,12 +98,12 @@ mod native {
     }
 
     /// Session ID, account, domain, disconnected flag and station name.
-    type SessionRecord = (u32, String, String, bool, String);
+    pub(super) type SessionRecord = (u32, String, String, bool, String);
 
     /// The sessions a user is signed in to, in session order. The Win32 error
     /// code when the session manager does not answer: the previous list then
     /// stays in use.
-    fn enumerate() -> Result<Vec<SessionRecord>, u32> {
+    pub(super) fn enumerate() -> Result<Vec<SessionRecord>, u32> {
         let mut level = 1;
         let mut list = std::ptr::null_mut();
         let mut count = 0;
@@ -243,7 +246,6 @@ mod native {
 
     #[link(name = "wtsapi32")]
     unsafe extern "system" {
-        fn WTSDisconnectSession(server: *mut c_void, session: u32, wait: i32) -> i32;
         fn WTSLogoffSession(server: *mut c_void, session: u32, wait: i32) -> i32;
     }
 
@@ -263,36 +265,19 @@ mod native {
     const REASON_PLANNED: u32 = 0x8000_0000;
     const ERROR_ACCESS_DENIED: u32 = 5;
 
-    /// Validate the single station the user confirmed, including a possible
-    /// reconnect or reuse of the session ID while the prompt was open.
-    pub(super) fn can_disconnect(target: &LogonSession, found: &[SessionRecord]) -> bool {
-        target.id != 0
-            && !target.user.is_empty()
-            && !target.disconnected
-            && found
-                .iter()
-                .any(|(id, user, domain, disconnected, station)| {
-                    *id == target.id
-                        && !disconnected
-                        && user == target.user.as_ref()
-                        && domain == target.domain.as_ref()
-                        && station == target.session_name.as_ref()
-                })
+    pub(super) fn session_result(done: i32) -> Result<(), ActionError> {
+        if done != 0 {
+            return Ok(());
+        }
+        Err(match unsafe { GetLastError() } {
+            ERROR_ACCESS_DENIED => ActionError::AccessDenied,
+            code => ActionError::win32(code),
+        })
     }
 
-    /// Runs on a command worker with the caller's own permissions.
-    pub fn disconnect(target: &LogonSession) -> Result<(), ActionError> {
-        let found = enumerate().map_err(ActionError::win32)?;
-        if !can_disconnect(target, &found) {
-            return Err(ActionError::NotFound);
-        }
-        if unsafe { WTSDisconnectSession(std::ptr::null_mut(), target.id, 1) } == 0 {
-            return Err(match unsafe { GetLastError() } {
-                ERROR_ACCESS_DENIED => ActionError::AccessDenied,
-                code => ActionError::win32(code),
-            });
-        }
-        Ok(())
+    /// Without waiting: the session ends in its own time.
+    pub(super) fn logoff_id(id: u32) -> Result<(), ActionError> {
+        session_result(unsafe { WTSLogoffSession(std::ptr::null_mut(), id, 0) })
     }
 
     /// The sessions of `asked` that `user` of `domain` is still signed in to,
@@ -335,19 +320,10 @@ mod native {
             return Err(ActionError::NotFound);
         }
         for session in targets {
-            let done = if Some(session) == own {
-                unsafe { ExitWindowsEx(EXIT_LOGOFF, REASON_PLANNED) }
+            if Some(session) == own {
+                session_result(unsafe { ExitWindowsEx(EXIT_LOGOFF, REASON_PLANNED) })?;
             } else {
-                // Without waiting: the session ends in its own time.
-                unsafe { WTSLogoffSession(std::ptr::null_mut(), session, 0) }
-            };
-            if done == 0 {
-                let code = unsafe { GetLastError() };
-                return Err(if code == ERROR_ACCESS_DENIED {
-                    ActionError::AccessDenied
-                } else {
-                    ActionError::win32(code)
-                });
+                logoff_id(session)?;
             }
         }
         Ok(())
@@ -355,41 +331,17 @@ mod native {
 }
 
 #[cfg(windows)]
+pub use control::{connect, disconnect, logoff, requires_password, send_message};
+#[cfg(windows)]
 pub(crate) use native::SessionTracker;
 #[cfg(all(test, windows))]
 use native::{current_session, sessions_to_end};
 #[cfg(windows)]
-pub use native::{disconnect, list, sign_out};
+pub use native::{list, sign_out};
 
 #[cfg(all(test, windows))]
 mod tests {
     use super::{SessionTracker, current_session, sessions_to_end};
-
-    #[test]
-    fn disconnect_checks_one_connected_station_and_its_owner() {
-        use super::native::can_disconnect;
-        let mut target = super::LogonSession {
-            id: 2,
-            user: "Ada".into(),
-            domain: "DESK".into(),
-            session_name: "RDP-Tcp#7".into(),
-            ..Default::default()
-        };
-        let record = (2, "Ada".into(), "DESK".into(), false, "RDP-Tcp#7".into());
-        assert!(can_disconnect(&target, std::slice::from_ref(&record)));
-        assert!(!can_disconnect(&target, &[]));
-        for other in [
-            (3, "Ada".into(), "DESK".into(), false, "RDP-Tcp#7".into()),
-            (2, "Ada".into(), "CORP".into(), false, "RDP-Tcp#7".into()),
-            (2, "Grace".into(), "DESK".into(), false, "RDP-Tcp#7".into()),
-            (2, "Ada".into(), "DESK".into(), false, "RDP-Tcp#8".into()),
-            (2, "Ada".into(), "DESK".into(), true, "RDP-Tcp#7".into()),
-        ] {
-            assert!(!can_disconnect(&target, &[other]));
-        }
-        target.disconnected = true;
-        assert!(!can_disconnect(&target, &[record]));
-    }
 
     #[test]
     fn reconnecting_on_a_different_station_refreshes_the_session_name() {

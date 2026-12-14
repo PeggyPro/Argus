@@ -163,10 +163,7 @@ impl Desktop {
                 self.notify_toast(ToastKind::Success, label("tasks.started"));
             }
             PendingCommand::Unit("sign_out_user") => self.signed_out(None),
-            PendingCommand::Unit("disconnect_session") => {
-                self.overlay.busy.remove("disconnectSession");
-                self.notify_toast(ToastKind::Success, label("shell.users.done"));
-            }
+            PendingCommand::Session(action) => self.session_finished(*action, None),
             PendingCommand::CreateDump { pid, create_time } => {
                 if let AppReply::Text(path) = reply {
                     self.dump_finished(
@@ -306,14 +303,8 @@ impl Desktop {
                 self.notify_toast_for(ToastKind::Error, message, 8000);
             }
             PendingCommand::Unit("sign_out_user") => self.signed_out(Some((error, &message))),
-            PendingCommand::Unit("disconnect_session") => {
-                self.overlay.busy.remove("disconnectSession");
-                let detail = match error.kind() {
-                    "notFound" => label("shell.users.gone"),
-                    "accessDenied" => label("shell.users.denied"),
-                    _ => tr!("shell.users.failed", error = message.trim()),
-                };
-                self.notify_toast(ToastKind::Error, detail);
+            PendingCommand::Session(action) => {
+                self.session_finished(*action, Some((error, &message)))
             }
             // The host's message is Windows's words alone: say what failed.
             PendingCommand::Unit("reveal_in_explorer") => {

@@ -369,6 +369,53 @@ fn detect_virtualization() -> bool {
 
 #[cfg(windows)]
 pub fn cpu_info() -> CpuInfo {
+    read_cpu_info(|_| {})
+}
+
+/// One logical processor per physical package, from the same topology snapshot.
+/// An incomplete or ambiguous mapping leaves the list empty.
+#[cfg(windows)]
+pub fn cpu_info_with_packages() -> (CpuInfo, Vec<(u16, u8)>) {
+    let mut packages = Vec::new();
+    let info = read_cpu_info(|masks| {
+        packages.push(masks.iter().map(|m| (m.Group, m.Mask)).collect());
+    });
+    let processors = package_processors(&info, &packages).unwrap_or_default();
+    (info, processors)
+}
+
+#[cfg(any(windows, test))]
+fn package_processors(info: &CpuInfo, packages: &[Vec<(u16, usize)>]) -> Option<Vec<(u16, u8)>> {
+    if packages.len() != info.sockets as usize || info.threads.len() != info.logical as usize {
+        return None;
+    }
+    // A package can span groups, and several packages can share one group.
+    let mut remaining = BTreeMap::<u16, usize>::new();
+    for thread in &info.threads {
+        *remaining.entry(thread.group).or_default() |=
+            1usize.checked_shl(thread.processor.into())?;
+    }
+    let mut processors = Vec::with_capacity(packages.len());
+    for masks in packages {
+        let mut first = None;
+        for &(group, mask) in masks {
+            let available = remaining.get_mut(&group)?;
+            if mask == 0 || *available & mask != mask {
+                return None;
+            }
+            *available &= !mask;
+            first.get_or_insert((group, mask.trailing_zeros() as u8));
+        }
+        processors.push(first?);
+    }
+    remaining
+        .values()
+        .all(|&mask| mask == 0)
+        .then_some(processors)
+}
+
+#[cfg(windows)]
+fn read_cpu_info(mut package: impl FnMut(&[GROUP_AFFINITY])) -> CpuInfo {
     let mut info = CpuInfo {
         name: reg_string(CPU_KEY, w!("ProcessorNameString"))
             .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -445,19 +492,27 @@ pub fn cpu_info() -> CpuInfo {
             }
         };
         match relationship {
-            r if r == RelationProcessorCore => {
+            r if r == RelationProcessorCore || r == RelationProcessorPackage => {
                 let p_ptr = unsafe { std::ptr::addr_of!((*rec_ptr).Anonymous.Processor) };
                 if (p_ptr as usize) + size_of::<PROCESSOR_RELATIONSHIP>() > rec_end {
                     break;
                 }
                 let p = unsafe { &*p_ptr };
-                let core = info.cores;
-                info.cores += 1;
-                core_classes.push(p.EfficiencyClass);
                 // Derive the flexible-array pointer from the raw record pointer so
                 // provenance covers all GroupCount masks, not only `[GROUP_AFFINITY; 1]`.
                 let masks_ptr = unsafe { std::ptr::addr_of!((*p_ptr).GroupMask) }.cast();
                 let masks = masks_in_record(masks_ptr, p.GroupCount, 0);
+                if r == RelationProcessorPackage {
+                    info.sockets += 1;
+                    if masks.len() == usize::from(p.GroupCount) {
+                        package(masks);
+                    }
+                    offset += rec_size;
+                    continue;
+                }
+                let core = info.cores;
+                info.cores += 1;
+                core_classes.push(p.EfficiencyClass);
                 for m in masks {
                     for bit in 0..usize::BITS as usize {
                         if m.Mask & (1usize << bit) != 0 {
@@ -471,7 +526,6 @@ pub fn cpu_info() -> CpuInfo {
                     }
                 }
             }
-            r if r == RelationProcessorPackage => info.sockets += 1,
             r if r == RelationNumaNode || r == RelationNumaNodeEx => {
                 let node_ptr = unsafe { std::ptr::addr_of!((*rec_ptr).Anonymous.NumaNode) };
                 if (node_ptr as usize) + size_of::<NUMA_NODE_RELATIONSHIP>() > rec_end {
@@ -895,6 +949,35 @@ fn identify(info: &mut CpuInfo) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_representatives_require_disjoint_complete_masks_across_groups() {
+        let info = CpuInfo {
+            sockets: 2,
+            logical: 4,
+            threads: [(0, 2), (0, 6), (1, 0), (1, 4)]
+                .map(|(group, processor)| CpuThread {
+                    group,
+                    processor,
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        let select = |a, b| package_processors(&info, &[a, b]);
+        assert_eq!(
+            select(vec![(0, 0x44)], vec![(1, 0x11)]),
+            Some(vec![(0, 2), (1, 0)])
+        );
+        assert_eq!(
+            select(vec![(0, 4), (1, 0x11)], vec![(0, 0x40)]),
+            Some(vec![(0, 2), (0, 6)])
+        );
+        assert_eq!(select(vec![(0, 0x44)], vec![(0, 0x40), (1, 0x11)]), None);
+        assert_eq!(select(vec![(0, 0x44)], vec![(1, 1)]), None);
+        assert_eq!(select(vec![(0, 0x44), (1, 0x11)], vec![]), None);
+        assert_eq!(package_processors(&info, &[vec![(0, 0x44)]]), None);
+    }
 
     #[test]
     fn numa_counter_indices_span_groups_and_preserve_missing_members() {

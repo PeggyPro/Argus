@@ -1267,8 +1267,8 @@ impl Desktop {
                     self.refresh_connections(cx);
                 }
             }
-            FrontendAction::DisconnectSession(session) => {
-                self.ask_disconnect_session(session, window, cx);
+            FrontendAction::Session(action, session) => {
+                self.session_action(action, session, window, cx);
             }
             FrontendAction::Select(key) => {
                 // A plain click or move ends a multiple selection: the row

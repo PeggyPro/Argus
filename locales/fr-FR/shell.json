@@ -143,6 +143,26 @@
     "done": "Session déconnectée",
     "denied": "Autorisation insuffisante pour déconnecter cette session.",
     "gone": "La session a changé ou a été déconnectée. Aucune action effectuée.",
-    "failed": "Impossible de déconnecter la session. {error}"
+    "failed": "Impossible de déconnecter la session. {error}",
+    "connect": "Se connecter",
+    "connectConfirm": "Se connecter à la session {session} de {user} ?",
+    "connectBody": "Le bureau basculera vers cette session. Les programmes de la session actuelle continueront de fonctionner. La connexion au bureau de la session cible risque d’être interrompue.",
+    "connectDone": "Connexion à la session sélectionnée établie",
+    "connectDenied": "Autorisation insuffisante pour se connecter à cette session.",
+    "connectFailed": "Impossible de se connecter à cette session. {error}",
+    "logoffConfirm": "Fermer la session {session} de {user} ?",
+    "logoffBody": "Tous les programmes de cette session seront fermés. Les données non enregistrées risquent d’être perdues. Les autres sessions du même compte ne seront pas affectées.",
+    "logoffDone": "Fermeture de cette session demandée",
+    "logoffDenied": "Autorisation insuffisante pour fermer cette session.",
+    "logoffFailed": "Impossible de fermer cette session. {error}",
+    "sendMessage": "Envoyer un message",
+    "messageDialog": "Envoyer un message à {user} dans la session {session}",
+    "messageTitle": "Titre",
+    "messageBody": "Message",
+    "send": "Envoyer",
+    "messageDone": "Message envoyé à cette session",
+    "messageDenied": "Autorisation insuffisante pour envoyer un message à cette session.",
+    "messageFailed": "Impossible d’envoyer le message à cette session. {error}",
+    "changed": "La session a changé ou a pris fin. Aucune action n’a été effectuée."
   }
 }

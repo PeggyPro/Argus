@@ -7,6 +7,7 @@ mod board;
 mod counters;
 mod igpu;
 mod intel;
+mod intel_packages;
 mod intel_threads;
 mod known_smu;
 mod smn;
@@ -272,7 +273,14 @@ impl Identity {
     }
 }
 
-pub(super) struct CpuReader {
+pub(super) enum CpuReader {
+    Detail(Box<SingleSocket>),
+    Package(Box<SingleSocket>),
+    Packages(intel_packages::Reader),
+    NoDetail,
+}
+
+pub(super) struct SingleSocket {
     module: Module,
     id: Identity,
     processors: Vec<(u16, u8)>,
@@ -290,15 +298,7 @@ impl CpuReader {
         Identity::current().is_some_and(|id| id.intel && id.family == 6)
     }
 
-    pub fn open() -> Result<Self, SensorState> {
-        Self::open_with_cores(true)
-    }
-
-    pub fn open_package() -> Result<Self, SensorState> {
-        Self::open_with_cores(false)
-    }
-
-    fn open_with_cores(with_cores: bool) -> Result<Self, SensorState> {
+    pub fn open(package_only: bool) -> Result<Self, SensorState> {
         let id = Identity::current().ok_or(SensorState::Unsupported)?;
         let blob = match (id.intel, id.family) {
             (true, 6) => INTEL,
@@ -306,9 +306,20 @@ impl CpuReader {
             (false, 0x17..=0x1a) => AMD_ZEN,
             _ => return Err(SensorState::Unsupported),
         };
-        let info = argus_core::hardware::cpu_info();
-        // AMD's SMN module addresses node 0. Do not mislabel a socket as the
-        // whole machine on configurations outside the consumer single socket.
+        let (info, packages) = if package_only {
+            argus_core::hardware::cpu_info_with_packages()
+        } else {
+            (argus_core::hardware::cpu_info(), Vec::new())
+        };
+        // Only the dedicated reader owns multi-package data. Single-socket
+        // telemetry (including AMD node 0) must never stand in for all CPUs.
+        if id.intel && info.sockets > 1 {
+            return if package_only {
+                intel_packages::Reader::open(packages).map(Self::Packages)
+            } else {
+                Ok(Self::NoDetail)
+            };
+        }
         if info.sockets != 1 {
             return Err(SensorState::Unsupported);
         }
@@ -339,10 +350,10 @@ impl CpuReader {
         };
         let _affinity = Affinity::set(0, 0);
         let telemetry = telemetry::Telemetry::new(&module, id, &info, &processors);
-        let intel_threads = (id.intel && with_cores).then(|| {
+        let intel_threads = (id.intel && !package_only).then(|| {
             intel_threads::Readers::new(std::sync::Arc::new(info.clone()), id, &processors)
         });
-        Ok(Self {
+        let single = Box::new(SingleSocket {
             module,
             id,
             processors,
@@ -353,10 +364,26 @@ impl CpuReader {
             board: board::Board::default(),
             igpu: igpu::Reader::new(&info),
             intel_threads,
+        });
+        Ok(if package_only {
+            Self::Package(single)
+        } else {
+            Self::Detail(single)
         })
     }
 
     pub fn sample(&mut self) -> CpuSensors {
+        match self {
+            Self::Detail(reader) => reader.sample(),
+            Self::Package(reader) => reader.sample_package(),
+            Self::Packages(reader) => reader.sample(),
+            Self::NoDetail => CpuSensors::unavailable(SensorState::NoData),
+        }
+    }
+}
+
+impl SingleSocket {
+    fn sample(&mut self) -> CpuSensors {
         let started = Instant::now();
         let mut frame = CpuSensors::default();
         let Some(_affinity) = Affinity::set(0, 0) else {
@@ -389,7 +416,7 @@ impl CpuReader {
     }
 
     /// Package readings stay responsive even when migration to a busy core stalls.
-    pub fn sample_package(&mut self) -> CpuSensors {
+    fn sample_package(&mut self) -> CpuSensors {
         let mut frame = CpuSensors::default();
         self.intel(&mut frame, false);
         self.telemetry
@@ -627,7 +654,11 @@ mod tests {
     #[test]
     #[ignore = "Read-only sensor probe with an already installed driver; never elevates"]
     fn installed_sensor_probe() {
-        match CpuReader::open() {
+        let opened = match CpuReader::open(false) {
+            Ok(CpuReader::NoDetail) => CpuReader::open(true),
+            other => other,
+        };
+        match opened {
             Ok(mut reader) => {
                 let _ = reader.sample();
                 std::thread::sleep(std::time::Duration::from_millis(1000));

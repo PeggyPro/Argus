@@ -33,9 +33,9 @@ use crate::gpu_process::GpuAdapters;
 use serde::{Deserialize, Serialize};
 
 pub use battery::{BatteryInfo, BatteryStats};
-#[cfg(windows)]
-pub use cpu::cpu_info;
 pub use cpu::{CpuInfo, CpuThread};
+#[cfg(windows)]
+pub use cpu::{cpu_info, cpu_info_with_packages};
 pub use disk::{DiskInfo, DiskStats};
 pub use gpu::{DirectXInfo, GpuInfo, GpuStats, GpuUtilSource};
 pub use kernel_sensors::{

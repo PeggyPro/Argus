@@ -1,8 +1,19 @@
 //! User groups on the process page and individual sessions on the Users page.
+mod sessions;
+
 use super::*;
+use crate::app_command::SessionAction;
 use argus_core::sessions::LogonSession;
 use model::{UserGrouping, UserGroups};
 use widgets::{ButtonExt, ToastKind, Tone};
+
+fn manage_accounts() -> MenuItem {
+    MenuItem::new(
+        label("processes.user.manage"),
+        FrontendAction::Invoke(crate::app_command::UiCommand::OpenUserAccounts),
+    )
+    .icon("AccountsIcon")
+}
 
 impl Desktop {
     pub(in crate::frontend) fn session_footer(&self, cx: &Context<Self>) -> Div {
@@ -13,10 +24,21 @@ impl Desktop {
             .selected
             .get(&Page::Users)
             .and_then(|key| self.process.rows.iter().find(|row| &row.key == key))
-            .and_then(Row::session)
-            .filter(|session| !session.disconnected)
-            .cloned();
-        let disabled = selected.is_none() || self.overlay.busy.contains("disconnectSession");
+            .and_then(Row::session);
+        let button = |id: &'static str, action: SessionAction| {
+            let disabled = selected.is_none_or(|session| !self.session_enabled(action, session));
+            let target = selected.cloned();
+            self.btn(id, action.label(), None, Tone::Plain)
+                .inert_dimmed(disabled)
+                .when(self.options.test, |button| {
+                    button.child(layout::anchor_probe(id, self.nav.anchors.clone()))
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(session) = &target {
+                        this.session_action(action, session.clone(), window, cx);
+                    }
+                }))
+        };
         div()
             .flex_shrink_0()
             .px_3()
@@ -37,30 +59,27 @@ impl Desktop {
                 disconnected
             )))
             .child(
-                self.btn(
-                    "disconnect-session",
-                    label("shell.users.disconnect"),
-                    None,
-                    Tone::Plain,
-                )
-                .inert_dimmed(disabled)
-                .when(self.options.test, |button| {
-                    button.child(layout::anchor_probe(
-                        "disconnect-session",
-                        self.nav.anchors.clone(),
-                    ))
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(session) = &selected {
-                        this.ask_disconnect_session(session.clone(), window, cx);
-                    }
-                })),
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .child(button("disconnect-session", SessionAction::Disconnect))
+                    .when(selected.is_some_and(|session| !session.current), |bar| {
+                        bar.child(button("logoff-session", SessionAction::Logoff))
+                    }),
             )
     }
 
     pub(in crate::frontend) fn session_menu(&self, row: &Row) -> Vec<MenuItem> {
         if let Some(session) = row.session() {
-            return vec![
+            let item = |action: SessionAction| {
+                MenuItem::new(
+                    action.label(),
+                    FrontendAction::Session(action, session.clone()),
+                )
+                .disabled(!self.session_enabled(action, session))
+            };
+            let mut items = vec![
                 MenuItem::new(
                     label(if row.expanded {
                         "common.collapse"
@@ -70,13 +89,17 @@ impl Desktop {
                     FrontendAction::Fold(row.key.clone()),
                 )
                 .disabled(!row.expandable || !self.process.query.trim().is_empty()),
-                MenuItem::separator(),
-                MenuItem::new(
-                    label("shell.users.disconnect"),
-                    FrontendAction::DisconnectSession(session.clone()),
-                )
-                .disabled(session.disconnected || self.overlay.busy.contains("disconnectSession")),
             ];
+            if !session.current {
+                items.push(item(SessionAction::Connect).icon("ComputerIcon"));
+            }
+            items.push(item(SessionAction::Disconnect));
+            if !session.current {
+                items.push(item(SessionAction::Logoff).icon("SignOutIcon").danger());
+                items.push(item(SessionAction::SendMessage).icon("ChatIcon"));
+            }
+            items.extend([MenuItem::separator(), manage_accounts()]);
+            return items;
         }
         vec![
             MenuItem::new(
@@ -87,53 +110,17 @@ impl Desktop {
         ]
     }
 
-    pub(in crate::frontend) fn ask_disconnect_session(
-        &mut self,
-        session: LogonSession,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if session.disconnected || self.overlay.busy.contains("disconnectSession") {
-            return;
-        }
+    pub(in crate::frontend) fn session_target(session: &LogonSession) -> String {
         let user = if session.domain.is_empty() {
             session.user.to_string()
         } else {
             format!("{}\\{}", session.domain, session.user)
         };
-        let target = if session.session_name.is_empty() {
+        if session.session_name.is_empty() {
             user
         } else {
             format!("{} · {}", user, session.session_name)
-        };
-        let body = label(if session.current {
-            "shell.users.bodyCurrent"
-        } else {
-            "shell.users.body"
-        });
-        self.ask(
-            tr!(
-                "shell.users.confirm",
-                user = session.user,
-                session = session.id
-            ),
-            format!("{target}\n{body}"),
-            label("shell.users.disconnect"),
-            true,
-            move |this, window, cx| {
-                if this.overlay.busy.insert("disconnectSession".into()) {
-                    this.request(
-                        crate::app_command::AppCommand::DisconnectSession(session.clone()),
-                        None,
-                        crate::app_command::RequestMeta::default(),
-                        window,
-                        cx,
-                    );
-                }
-            },
-            window,
-            cx,
-        );
+        }
     }
 }
 
@@ -221,15 +208,7 @@ impl Desktop {
         } else {
             sign_out.detail(label("processes.user.signOut.needsAdmin"))
         };
-        vec![
-            MenuItem::separator(),
-            MenuItem::new(
-                label("processes.user.manage"),
-                FrontendAction::Invoke(crate::app_command::UiCommand::OpenUserAccounts),
-            )
-            .icon("AccountsIcon"),
-            sign_out,
-        ]
+        vec![MenuItem::separator(), manage_accounts(), sign_out]
     }
 
     /// Signs the user of a confirmed `signOut` dialog out. A fixture never
