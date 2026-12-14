@@ -538,7 +538,7 @@ pub fn arrange(
 /// One value of a reading.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
-    /// What a rate is (an arrow, read or write); empty for a single value.
+    /// A rate's direction (an arrow, read or write) or the battery's charging mark.
     pub mark: String,
     pub text: String,
     /// The widest text the value takes, so that what holds it keeps its
@@ -870,7 +870,7 @@ pub fn gauges(
                         .unwrap_or(0.)
                         .total_cmp(&b.temperature.unwrap_or(0.))
                 });
-            let shown = match metric {
+            let mut shown = match metric {
                 Metric::Cpu => percent(system.map(|s| f64::from(s.cpu))),
                 Metric::CpuTemperature => celsius(hardware.and_then(model::cpu_temperature), HIGH),
                 Metric::CpuClock => gigahertz(hardware.and_then(|h| h.cpu_mhz.map(f64::from))),
@@ -982,7 +982,7 @@ pub fn gauges(
                     let charge =
                         battery.and_then(|battery| finite(Some(f64::from(battery.percent))));
                     let plugged = battery.is_some_and(|battery| battery.plugged_in);
-                    figured(
+                    let mut shown = figured(
                         single(
                             written(Unit::Percent, charge),
                             widest(Unit::Percent),
@@ -993,7 +993,11 @@ pub fn gauges(
                         ),
                         Unit::Percent,
                         charge,
-                    )
+                    );
+                    if battery.is_some_and(|battery| battery.state == "charging") {
+                        shown.parts[0].mark.push('⚡');
+                    }
+                    shown
                 }
                 Metric::BatteryPower => {
                     let power = hardware.and_then(|h| model::battery_power(&h.batteries));
@@ -1026,6 +1030,20 @@ pub fn gauges(
                     None,
                 ),
             };
+            // Only driver readings stop in low power. Keep the usual width
+            // and drop any previous figure before taskbar averaging.
+            if matches!(
+                metric,
+                Metric::GpuTemperature | Metric::GpuPower | Metric::GpuClock | Metric::GpuFan
+            ) && gpu.is_some_and(|gpu| gpu.low_power)
+            {
+                let part = &mut shown.parts[0];
+                part.text = "💤".into();
+                part.quiet = true;
+                part.figure = None;
+                shown.fraction = None;
+                shown.value = None;
+            }
             let bounds = Bounds::of(metric, thresholds, shown.built_in);
             let value = shown
                 .value
@@ -1549,23 +1567,29 @@ pub fn taskbar_groups(gauges: &[Gauge], timeline: Option<&model::Timeline>) -> V
 /// `groups`, as `taskbar_groups` makes them of `gauges`, under the
 /// readings' own names (`TaskbarMonitor::names`): a single value's name
 /// stands for its device's and its parameter's wherever it shows, a pair's
-/// goes before each rate's mark.
+/// goes before each rate's mark. The charging mark follows either name
+/// here so it stays out of the editable default (`usual_names`).
 pub fn with_names(
     mut groups: Vec<TaskbarGroup>,
     gauges: &[Gauge],
     names: &BTreeMap<String, String>,
 ) -> Vec<TaskbarGroup> {
     for (group, gauge) in groups.iter_mut().zip(gauges) {
-        let Some(name) = names.get(&gauge.reading.text()) else {
-            continue;
-        };
-        match group.cells.as_mut_slice() {
-            [cell] => {
-                cell.label = name.clone();
-                cell.name = name.clone();
+        let name = names.get(&gauge.reading.text());
+        match (group.cells.as_mut_slice(), gauge.parts.as_slice()) {
+            ([cell], [part]) => {
+                if let Some(name) = name {
+                    cell.label.clone_from(name);
+                    cell.name.clone_from(name);
+                }
+                cell.label.push_str(&part.mark);
+                if !cell.name.is_empty() {
+                    cell.name.push_str(&part.mark);
+                }
             }
-            cells => {
-                for (cell, part) in cells.iter_mut().zip(&gauge.parts) {
+            (cells, parts) => {
+                let Some(name) = name else { continue };
+                for (cell, part) in cells.iter_mut().zip(parts) {
                     cell.label = format!("{name}{}", part.mark);
                 }
             }
@@ -1880,6 +1904,44 @@ mod tests {
         let values = read.clone();
         mark_sensor_gaps(&mut read, Some(&snapshot()), Some(SensorGap::Unsupported));
         assert_eq!(read[..3], values[..3]);
+    }
+
+    #[test]
+    fn sleeping_gpu_marks_driver_readings_without_losing_usage_or_memory() {
+        let mut sample = snapshot();
+        let readings = plain(&[
+            Metric::Gpu,
+            Metric::GpuMemory,
+            Metric::GpuTemperature,
+            Metric::GpuPower,
+            Metric::GpuClock,
+            Metric::GpuFan,
+        ]);
+        let format = ValueFormat {
+            average: 3,
+            ..Default::default()
+        };
+        let mut recent = Recent::default();
+        let mut project = |sample: &Snapshot, seq| {
+            let mut shown = gauges(Some(sample), &readings, false);
+            write_values(&mut shown, &format, &mut recent, Some(seq));
+            shown
+        };
+        sample.hardware.gpus[1].util = 0.;
+        let awake = project(&sample, 1);
+        sample.hardware.gpus[1].low_power = true;
+        let asleep = project(&sample, 2);
+        assert_eq!(asleep[..2], awake[..2]);
+        for gauge in &asleep[2..] {
+            assert!(gauge.parts[0].quiet);
+            assert!(gauge.parts[0].figure.is_none());
+            assert!(gauge.value.is_none() && gauge.fraction.is_none());
+            assert_eq!(gauge.level, Level::Normal);
+        }
+        sample.hardware.gpus[1].low_power = false;
+        sample.hardware.gpus[1].temperature = Some(45.);
+        let restored = project(&sample, 3);
+        assert_eq!(restored, gauges(Some(&sample), &readings, false));
     }
 
     #[test]
@@ -2765,6 +2827,36 @@ mod tests {
             );
         }
         assert_eq!(history(&steady, &clock), [0.5, 0.5]);
+    }
+
+    #[test]
+    fn taskbar_marks_the_battery_label_only_while_charging() {
+        let readings = plain(&[Metric::BatteryPower, Metric::Battery]);
+        let mut snap = snapshot();
+        let names = BTreeMap::from([("battery".to_owned(), "BAT".to_owned())]);
+        for (state, plugged_in, percent, marked) in [
+            ("discharging", false, 65., false),
+            ("charging", true, 65., true),
+            ("idle", true, 65., false),
+            ("full", true, 100., false),
+        ] {
+            snap.hardware.batteries[0] = BatteryStats {
+                state,
+                plugged_in,
+                percent,
+                ..Default::default()
+            };
+            let shown = gauges(Some(&snap), &readings, false);
+            assert!(!usual_names(&shown)[1].contains('⚡'));
+            for labels in [&BTreeMap::new(), &names] {
+                let groups = with_names(taskbar_groups(&shown, None), &shown, labels);
+                let charge = &groups[1].cells[0];
+                assert_eq!(charge.label.ends_with('⚡'), marked, "{state}");
+                assert_eq!(charge.name.ends_with('⚡'), marked, "{state}");
+                assert_eq!(charge.value, shown[1].parts[0].text);
+                assert!(!groups[0].cells[0].label.contains('⚡'));
+            }
+        }
     }
 
     #[test]

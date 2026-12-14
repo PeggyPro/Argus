@@ -665,10 +665,10 @@ pub fn size_scale(height: i32, scale: f32) -> f32 {
 
 /// A value's figure and its unit: "12.4" and " MB/s", the unit drawn
 /// smaller and quieter. A value with more figures after its first unit (an
-/// uptime) stays whole; an unknown value's dash counts as a figure.
+/// uptime) stays whole; a dash or a sleep mark stands in for the figure.
 fn split(value: &str) -> (&str, &str) {
     let at = value
-        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '—')))
+        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '—' | '💤')))
         .unwrap_or(value.len());
     let (figure, unit) = value.split_at(at);
     if unit.chars().any(|c| c.is_ascii_digit()) {
@@ -2742,6 +2742,7 @@ mod tests {
         assert_eq!(split("12.4 MB/s"), ("12.4", " MB/s"));
         assert_eq!(split("40% TDP"), ("40", "% TDP"));
         assert_eq!(split("—"), ("—", ""));
+        assert_eq!(split("💤"), ("💤", ""));
         // An uptime stays whole.
         assert_eq!(split("5 d 14 h"), ("5 d 14 h", ""));
     }

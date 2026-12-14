@@ -647,8 +647,9 @@ impl Desktop {
     ) {
         let leaks = super::leaks::LeakAnnotations::compute(&snapshot, &self.leak_filter());
         self.accept_snapshot_prepared(snapshot, leaks, None, None, window, cx);
-        // Fixture samples feed the monitors as live ones do.
+        // Fixture samples feed the monitors and their open cards as live ones do.
         self.refresh_monitors(cx);
+        self.refresh_tray(cx);
     }
 
     /// List data arrives through its own command/row notifications. A sample

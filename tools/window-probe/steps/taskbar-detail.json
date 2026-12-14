@@ -55,6 +55,16 @@
     {"control":{"taskbarCard":"cpu"},"wait":1000,"captureFlyout":"left-cpu"},
     {"inspect":"layout","label":"left","expect":{"tray.detail.device":"cpu"}},
     {"control":{"taskbarCard":false,"taskbarEdge":"bottom"},"wait":1200},
+    {"note":"Keep the GPU card open as the adapter sleeps, wakes idle and then loses its readings without sleeping."},
+    {"control":{"taskbarMonitor":{"metrics":["gpu","gpuTemperature","gpuPower"]}},"wait":900},
+    {"control":{"taskbarCard":"gpuTemperature"},"wait":800},
+    {"control":{"sample":{"at":0,"set":{"/hardware/gpus/0/lowPower":true,"/hardware/gpus/0/util":0,"/hardware/gpus/0/dedicatedUsed":0,"/hardware/gpus/0/temperature":null,"/hardware/gpus/0/boardPower":null,"/hardware/gpus/0/clockMhz":null,"/processes":[]}}},"wait":800,"captureFlyout":"gpu-asleep"},
+    {"inspect":"layout","label":"gpu-asleep","expect":{"monitors.taskbarValues":[["0%"],["💤"],["💤"]],"tray.detail.device":"gpu","tray.detail.quiet":2,"tray.detail.sensors":{"button":null,"failing":false}},"captureWindow":{"name":"gpu-asleep-labels","class":"ArgusTestTaskbar"}},
+    {"control":{"sample":{"at":0,"set":{"/hardware/gpus/0/lowPower":false,"/hardware/gpus/0/util":0,"/hardware/gpus/0/temperature":55,"/hardware/gpus/0/boardPower":1.6}}},"wait":800,"captureFlyout":"gpu-awake"},
+    {"inspect":"layout","label":"gpu-awake","expect":{"monitors.taskbarValues":[["0%"],["55 °C"],["1.6 W"]],"tray.detail.quiet":0,"tray.detail.sensors":null}},
+    {"control":{"sample":{"at":0,"set":{"/hardware/gpus/0/lowPower":false,"/hardware/gpus/0/temperature":null,"/hardware/gpus/0/boardPower":null}}},"wait":800},
+    {"inspect":"layout","label":"gpu-missing","expect":{"monitors.taskbarValues.1":["—"],"monitors.taskbarValues.2":["—"],"tray.detail.quiet":0,"tray.detail.sensors":null}},
+    {"control":{"taskbarCard":false},"wait":600},
     {"control":{"taskbarMonitor":{"enabled":false}},"wait":900}
   ]
 }

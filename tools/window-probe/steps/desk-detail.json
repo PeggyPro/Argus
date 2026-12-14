@@ -52,6 +52,9 @@
     {"control":{"theme":"light"},"wait":1200},
     {"control":{"desktopCard":"cpu"},"wait":1000,"captureFlyout":"strip-cpu-light"},
     {"inspect":"layout","label":"strip-cpu-light","expect":{"tray.detail.device":"cpu"}},
+    {"control":{"sample":{"at":0,"set":{"/hardware/gpus/0/lowPower":true,"/hardware/gpus/0/util":0,"/hardware/gpus/0/dedicatedUsed":0,"/hardware/gpus/0/temperature":null,"/hardware/gpus/0/boardPower":null,"/hardware/gpus/0/clockMhz":null,"/processes":[]}}},"wait":800},
+    {"control":{"desktopCard":"gpu"},"wait":1000,"captureFlyout":"strip-gpu-asleep"},
+    {"inspect":"layout","label":"strip-gpu-asleep","expect":{"monitors.desktop.rows.5.values":["💤"],"tray.detail.device":"gpu","tray.detail.quiet":2,"tray.detail.sensors":{"button":null,"failing":false}},"captureWindow":{"name":"strip-asleep","class":"Zed::Window","title":"桌面监控"}},
     {"control":{"desktopCard":false},"wait":600},
     {"control":{"desktopMonitor":{"enabled":false}},"wait":900},
     {"inspect":"layout","label":"off","expect":{"monitors.desktop":null,"tray.detail":null}}

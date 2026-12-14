@@ -458,6 +458,8 @@ pub struct Summary {
     /// Why the processor's temperature is missing, on its card: what the
     /// card says under its figures, with the way to the setting.
     pub sensors: Option<SensorGap>,
+    /// The selected GPU is asleep, even if its usage is still reported.
+    pub gpu_asleep: bool,
 }
 
 /// What `reading`'s card shows of `device` in `snapshot`: rates in bits
@@ -517,6 +519,7 @@ pub fn summary(
     };
     let hardware = &snapshot.hardware;
     let system = &snapshot.system;
+    let mut gpu_asleep = false;
     let page = |id: Option<String>| id.unwrap_or_else(|| "cpu".into());
     let (subtitle, stats, page) = match device {
         Device::Cpu => (
@@ -565,6 +568,7 @@ pub fn summary(
                 .iter()
                 .find(|gpu| Some(&gpu.key) == key.as_ref())
                 .and_then(|gpu| gpu.gpu());
+            gpu_asleep = gpu.is_some_and(|gpu| gpu.low_power);
             let memory =
                 gpu.filter(|gpu| gpu.info.dedicated_total > 0)
                     .map_or_else(missing, |gpu| {
@@ -580,7 +584,7 @@ pub fn summary(
                 vec![
                     shown("temperature", &gauges[1]),
                     stat("memory", memory),
-                    stat("power", text(&gauges[2], 0)),
+                    shown("power", &gauges[2]),
                 ],
                 page(gpu.map(|gpu| format!("gpu:{}", gpu.info.id))),
             )
@@ -648,6 +652,7 @@ pub fn summary(
                     main: gauges.swap_remove(0),
                     page: String::new(),
                     sensors: None,
+                    gpu_asleep: false,
                 };
             }
             // Of all connections, the busiest tells its kind and speed.
@@ -697,6 +702,7 @@ pub fn summary(
         stats,
         page,
         sensors,
+        gpu_asleep,
     }
 }
 
@@ -1012,6 +1018,44 @@ mod tests {
             busiest_of(&snapshot, &first, Device::Gpu, 5),
             Busiest::default()
         );
+    }
+
+    #[test]
+    fn a_sleeping_gpus_note_follows_the_selected_adapter() {
+        let mut snapshot = Snapshot::default();
+        snapshot.hardware.gpus = serde_json::from_value(json!([
+            {"info": {"id": "1", "name": "Contoso A"}},
+            {"info": {"id": "2", "name": "Contoso B", "dedicatedTotal": 4096}, "lowPower": true}
+        ]))
+        .unwrap();
+        let card = |reading: Reading| {
+            summary(
+                &snapshot,
+                &reading,
+                Device::Gpu,
+                false,
+                &Thresholds::default(),
+                None,
+            )
+        };
+        let main = card(Metric::Gpu.into());
+        assert!(main.gpu_asleep);
+        assert!(main.stats[0].quiet && !main.stats[1].quiet && main.stats[2].quiet);
+        let selected = |device| {
+            card(Reading {
+                metric: Metric::GpuTemperature,
+                device: Some(device),
+            })
+        };
+        assert!(selected(monitor_projection::gpu_key(&snapshot.hardware.gpus[1].info)).gpu_asleep);
+        for key in [
+            monitor_projection::gpu_key(&snapshot.hardware.gpus[0].info),
+            "gpu:disconnected".into(),
+        ] {
+            let other = selected(key);
+            assert!(!other.gpu_asleep);
+            assert!(other.stats.iter().all(|stat| !stat.quiet));
+        }
     }
 
     #[test]

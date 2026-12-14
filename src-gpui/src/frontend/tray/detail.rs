@@ -97,9 +97,7 @@ impl PartialEq for Listed {
     }
 }
 
-/// Why the kernel sensors give the card no temperature (#448): what it
-/// says, and the card of Settings → Permissions its button opens, where
-/// the setting helps.
+/// Why readings are missing, with a link to settings where that helps.
 #[derive(Clone, PartialEq)]
 struct SensorNote {
     title: String,
@@ -142,7 +140,7 @@ pub(in crate::frontend) struct Detail {
     /// Three more figures: their names and values, and whether a value
     /// says why there is none ("未开启"), shown quieter.
     stats: Vec<(String, String, bool)>,
-    /// Why the processor's temperature is missing, under the figures.
+    /// Why sensor readings are missing, under the figures.
     sensors: Option<SensorNote>,
     rates_scope: Option<&'static str>,
     listed: Vec<Listed>,
@@ -276,7 +274,16 @@ impl Desktop {
                     )
                 })
                 .collect(),
-            sensors: summary.sensors.map(SensorNote::of),
+            sensors: if summary.gpu_asleep {
+                Some(SensorNote {
+                    title: label("performance.gpu.lowPower"),
+                    body: label("performance.gpu.lowPowerHint"),
+                    button: None,
+                    failing: false,
+                })
+            } else {
+                summary.sensors.map(SensorNote::of)
+            },
             rates_scope: match (device, reading.device.is_some()) {
                 (Device::Disk, true) => Some("components.taskbar.detail.allDiskRates"),
                 (Device::Network, true) => Some("components.taskbar.detail.allNetworkRates"),
@@ -555,7 +562,7 @@ impl Flyout {
                 detail
                     .sensors
                     .clone()
-                    .map(|note| self.sensor_note(note, p, cx)),
+                    .map(|note| self.sensor_note(note, device, p, cx)),
             );
         let pair = device.pair();
         let heads: Vec<String> = match device {
@@ -698,12 +705,17 @@ impl Flyout {
             .children(self.detail_menu(&detail, p, cx))
     }
 
-    /// Why the card has no temperature, under its figures: a thermometer
-    /// (a warning while the sensors fail), a title over a line, and under
-    /// them the button to the setting where it helps: the card is too
-    /// narrow to keep it beside them.
-    fn sensor_note(&self, note: SensorNote, p: Palette, cx: &mut Context<Self>) -> Div {
-        let (glyph, tint) = if note.failing {
+    /// The card is too narrow to keep the optional button beside the explanation.
+    fn sensor_note(
+        &self,
+        note: SensorNote,
+        device: Device,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (glyph, tint) = if device == Device::Gpu {
+            ("MoonIcon", p.accent)
+        } else if note.failing {
             ("WarningIcon", p.heat)
         } else {
             ("ThermometerIcon", p.accent)
